@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SF/Silicon Valley Tech Infrastructure Map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0a0a0a; color: #e0e0e0; height: 100vh; display: flex; overflow: hidden; }
+
+  /* Map */
+  #map { flex: 1; z-index: 1; }
+
+  /* Side Panel */
+  #panel { width: 420px; background: #111; border-left: 1px solid #222; display: flex; flex-direction: column; transition: transform 0.3s ease; z-index: 2; overflow: hidden; }
+  #panel.collapsed { transform: translateX(420px); }
+  #panel-toggle { position: absolute; right: 420px; top: 16px; z-index: 3; background: #111; border: 1px solid #333; color: #ccc; padding: 8px 12px; cursor: pointer; border-radius: 4px 0 0 4px; font-size: 14px; transition: right 0.3s ease; }
+  #panel-toggle.shifted { right: 0; }
+
+  #panel-header { padding: 20px; border-bottom: 1px solid #222; }
+  #panel-header h2 { font-size: 18px; font-weight: 600; color: #fff; margin-bottom: 4px; }
+  #panel-header .subtitle { font-size: 12px; color: #666; }
+
+  #panel-content { flex: 1; overflow-y: auto; }
+  #panel-content::-webkit-scrollbar { width: 6px; }
+  #panel-content::-webkit-scrollbar-thumb { background: #333; border-radius: 3px; }
+
+  /* Location detail view */
+  #detail-view { display: none; }
+  #detail-view.active { display: block; }
+  #detail-back { padding: 12px 20px; cursor: pointer; color: #888; font-size: 13px; border-bottom: 1px solid #1a1a1a; }
+  #detail-back:hover { color: #fff; }
+  #detail-title { padding: 20px; border-bottom: 1px solid #1a1a1a; }
+  #detail-title h2 { font-size: 20px; color: #fff; }
+  #detail-title .coords { font-size: 11px; color: #555; margin-top: 4px; font-family: monospace; }
+
+  .section { border-bottom: 1px solid #1a1a1a; }
+  .section-header { padding: 14px 20px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; font-size: 14px; font-weight: 500; color: #aaa; }
+  .section-header:hover { color: #fff; background: #161616; }
+  .section-header .arrow { transition: transform 0.2s; font-size: 10px; }
+  .section.open .arrow { transform: rotate(90deg); }
+  .section-body { display: none; padding: 0 20px 16px; font-size: 13px; line-height: 1.6; color: #777; }
+  .section.open .section-body { display: block; }
+  .section-body .placeholder { font-style: italic; color: #444; }
+
+  /* Key personnel list */
+  .personnel-item { padding: 8px 0; border-bottom: 1px solid #1a1a1a; }
+  .personnel-item:last-child { border: none; }
+  .personnel-name { font-weight: 500; color: #bbb; }
+  .personnel-role { font-size: 12px; color: #555; }
+
+  /* Location list */
+  #list-view { display: block; }
+  .location-item { padding: 14px 20px; border-bottom: 1px solid #1a1a1a; cursor: pointer; display: flex; align-items: center; gap: 12px; }
+  .location-item:hover { background: #161616; }
+  .location-item .marker-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; box-shadow: 0 0 6px rgba(255, 215, 0, 0.5); }
+  .location-item .loc-name { font-size: 14px; font-weight: 500; color: #ccc; }
+  .location-item .loc-area { font-size: 11px; color: #555; }
+
+  /* Directions bar */
+  #directions-bar { display: none; padding: 16px 20px; border-bottom: 1px solid #222; background: #0d0d0d; }
+  #directions-bar.active { display: block; }
+  #directions-bar h3 { font-size: 13px; color: #888; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.5px; }
+  .dir-select { width: 100%; padding: 8px 10px; background: #1a1a1a; border: 1px solid #333; color: #ccc; border-radius: 4px; font-size: 13px; margin-bottom: 8px; }
+  .dir-select option { background: #1a1a1a; }
+  #dir-result { font-size: 12px; color: #666; margin-top: 8px; line-height: 1.5; }
+  #dir-clear { background: none; border: 1px solid #333; color: #888; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 12px; margin-top: 8px; }
+  #dir-clear:hover { color: #fff; border-color: #555; }
+
+  /* Toolbar */
+  #toolbar { position: absolute; top: 16px; left: 60px; z-index: 3; display: flex; gap: 8px; }
+  .tool-btn { background: #111; border: 1px solid #333; color: #ccc; padding: 8px 14px; cursor: pointer; border-radius: 4px; font-size: 13px; }
+  .tool-btn:hover { background: #1a1a1a; color: #fff; }
+  .tool-btn.active { border-color: #4a9eff; color: #4a9eff; }
+
+  /* Custom map markers */
+  .custom-marker { width: 44px; height: 44px; border-radius: 50%; border: 3px solid #FFD700; background: #1a1a1a; box-shadow: 0 0 16px rgba(255, 215, 0, 0.6), 0 0 40px rgba(255, 165, 0, 0.3), 0 2px 8px rgba(0,0,0,0.5); cursor: pointer; transition: transform 0.2s, box-shadow 0.2s; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .custom-marker img { width: 28px; height: 28px; object-fit: contain; border-radius: 4px; pointer-events: none; }
+  .custom-marker:hover { transform: scale(1.3); box-shadow: 0 0 28px rgba(255, 215, 0, 0.9), 0 0 60px rgba(255, 165, 0, 0.5), 0 2px 12px rgba(0,0,0,0.6); }
+  .custom-marker.selected { transform: scale(1.4); box-shadow: 0 0 36px rgba(255, 215, 0, 1), 0 0 70px rgba(255, 165, 0, 0.7), 0 2px 12px rgba(0,0,0,0.6); border-color: #fff200; }
+
+  /* Route line */
+  .route-line { stroke: #4a9eff; stroke-dasharray: 8 6; }
+
+  /* Leaflet overrides */
+  .leaflet-control-zoom { border: 1px solid #333 !important; }
+  .leaflet-control-zoom a { background: #111 !important; color: #ccc !important; border-bottom-color: #333 !important; }
+  .leaflet-control-zoom a:hover { background: #1a1a1a !important; color: #fff !important; }
+  .leaflet-popup-content-wrapper { background: #1a1a1a; color: #ccc; border-radius: 6px; box-shadow: 0 4px 20px rgba(0,0,0,0.6); }
+  .leaflet-popup-tip { background: #1a1a1a; }
+  .leaflet-popup-content { font-size: 13px; margin: 10px 14px; }
+  .leaflet-popup-content b { color: #fff; }
+</style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<div id="toolbar">
+  <button class="tool-btn" id="btn-directions" onclick="toggleDirections()">Directions</button>
+  <button class="tool-btn" id="btn-reset" onclick="resetView()">Reset View</button>
+</div>
+
+<button id="panel-toggle" onclick="togglePanel()">&#9776;</button>
+
+<div id="panel">
+  <div id="panel-header">
+    <h2>Tech Infrastructure</h2>
+    <div class="subtitle">San Francisco / Silicon Valley</div>
+  </div>
+
+  <div id="directions-bar">
+    <h3>Directions</h3>
+    <select class="dir-select" id="dir-from"><option value="">From...</option></select>
+    <select class="dir-select" id="dir-to"><option value="">To...</option></select>
+    <div id="dir-result"></div>
+    <button id="dir-clear" onclick="clearRoute()">Clear Route</button>
+  </div>
+
+  <div id="panel-content">
+    <!-- List View -->
+    <div id="list-view"></div>
+
+    <!-- Detail View -->
+    <div id="detail-view">
+      <div id="detail-back" onclick="showList()">&larr; Back to list</div>
+      <div id="detail-title">
+        <h2 id="detail-name"></h2>
+        <div class="coords" id="detail-coords"></div>
+      </div>
+      <div id="detail-sections"></div>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ── Data ──
+const locations = [
+  {
+    id: 'apple',
+    name: 'Apple',
+    area: 'Cupertino',
+    lat: 37.3349,
+    lng: -122.0090,
+    color: '#FFD700',
+    logo: 'https://logo.clearbit.com/apple.com',
+    biography: '',
+    description: '',
+    history: '',
+    ideology: '',
+    personnel: [
+      { name: '', role: 'CEO' },
+      { name: '', role: 'CFO' },
+      { name: '', role: 'CTO' },
+    ]
+  },
+  {
+    id: 'google',
+    name: 'Google (Alphabet)',
+    area: 'Mountain View',
+    lat: 37.4220,
+    lng: -122.0841,
+    color: '#FFD700',
+    logo: 'https://logo.clearbit.com/google.com',
+    biography: '',
+    description: '',
+    history: '',
+    ideology: '',
+    personnel: [
+      { name: '', role: 'CEO' },
+      { name: '', role: 'CFO' },
+      { name: '', role: 'CTO' },
+    ]
+  },
+  {
+    id: 'meta',
+    name: 'Meta',
+    area: 'Menlo Park',
+    lat: 37.4848,
+    lng: -122.1484,
+    color: '#FFD700',
+    logo: 'https://logo.clearbit.com/meta.com',
+    biography: '',
+    description: '',
+    history: '',
+    ideology: '',
+    personnel: [
+      { name: '', role: 'CEO' },
+      { name: '', role: 'CFO' },
+      { name: '', role: 'CTO' },
+    ]
+  },
+  {
+    id: 'nvidia',
+    name: 'NVIDIA',
+    area: 'Santa Clara',
+    lat: 37.3707,
+    lng: -122.0375,
+    color: '#FFD700',
+    logo: 'https://logo.clearbit.com/nvidia.com',
+    biography: '',
+    description: '',
+    history: '',
+    ideology: '',
+    personnel: [
+      { name: '', role: 'CEO' },
+      { name: '', role: 'CFO' },
+      { name: '', role: 'CTO' },
+    ]
+  },
+  {
+    id: 'tesla',
+    name: 'Tesla',
+    area: 'Palo Alto',
+    lat: 37.3947,
+    lng: -122.1503,
+    color: '#FFD700',
+    logo: 'https://logo.clearbit.com/tesla.com',
+    biography: '',
+    description: '',
+    history: '',
+    ideology: '',
+    personnel: [
+      { name: '', role: 'CEO' },
+      { name: '', role: 'CFO' },
+      { name: '', role: 'CTO' },
+    ]
+  },
+  {
+    id: 'salesforce',
+    name: 'Salesforce',
+    area: 'San Francisco',
+    lat: 37.7897,
+    lng: -122.3972,
+    color: '#FFD700',
+    logo: 'https://logo.clearbit.com/salesforce.com',
+    biography: '',
+    description: '',
+    history: '',
+    ideology: '',
+    personnel: [
+      { name: '', role: 'CEO' },
+      { name: '', role: 'CFO' },
+      { name: '', role: 'CTO' },
+    ]
+  },
+  {
+    id: 'x',
+    name: 'X (Twitter)',
+    area: 'San Francisco',
+    lat: 37.7764,
+    lng: -122.4167,
+    color: '#FFD700',
+    logo: 'https://logo.clearbit.com/x.com',
+    biography: '',
+    description: '',
+    history: '',
+    ideology: '',
+    personnel: [
+      { name: '', role: 'CEO' },
+      { name: '', role: 'CFO' },
+      { name: '', role: 'CTO' },
+    ]
+  },
+  {
+    id: 'openai',
+    name: 'OpenAI',
+    area: 'San Francisco',
+    lat: 37.7749,
+    lng: -122.4194,
+    color: '#FFD700',
+    logo: 'https://logo.clearbit.com/openai.com',
+    biography: '',
+    description: '',
+    history: '',
+    ideology: '',
+    personnel: [
+      { name: '', role: 'CEO' },
+      { name: '', role: 'CFO' },
+      { name: '', role: 'CTO' },
+    ]
+  },
+  {
+    id: 'stripe',
+    name: 'Stripe',
+    area: 'San Francisco',
+    lat: 37.7879,
+    lng: -122.3964,
+    color: '#FFD700',
+    logo: 'https://logo.clearbit.com/stripe.com',
+    biography: '',
+    description: '',
+    history: '',
+    ideology: '',
+    personnel: [
+      { name: '', role: 'CEO' },
+      { name: '', role: 'CFO' },
+      { name: '', role: 'CTO' },
+    ]
+  },
+  {
+    id: 'anthropic',
+    name: 'Anthropic',
+    area: 'San Francisco',
+    lat: 37.7922,
+    lng: -122.4010,
+    color: '#FFD700',
+    logo: 'https://logo.clearbit.com/anthropic.com',
+    biography: '',
+    description: '',
+    history: '',
+    ideology: '',
+    personnel: [
+      { name: '', role: 'CEO' },
+      { name: '', role: 'CFO' },
+      { name: '', role: 'CTO' },
+    ]
+  }
+];
+
+const sectionDefs = [
+  { key: 'biography', label: 'Biography' },
+  { key: 'description', label: 'Description' },
+  { key: 'history', label: 'History' },
+  { key: 'ideology', label: 'Ideology' },
+  { key: 'personnel', label: 'Key Personnel' },
+];
+
+// ── Map Init ──
+const map = L.map('map', {
+  center: [37.55, -122.20],
+  zoom: 11,
+  zoomControl: true,
+  attributionControl: false,
+});
+
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  maxZoom: 19,
+}).addTo(map);
+
+// ── Markers ──
+const markers = {};
+let selectedMarker = null;
+let routeLine = null;
+
+// ── Network Line (orange glow + yellow) connecting all locations ──
+const networkCoords = locations.map(l => [l.lat, l.lng]);
+// Sort by longitude to create a sensible path (west to east, with SF cluster first)
+const sorted = [...locations].sort((a, b) => {
+  // Group SF locations together, then south bay
+  if (a.lat > 37.7 && b.lat <= 37.7) return -1;
+  if (a.lat <= 37.7 && b.lat > 37.7) return 1;
+  return a.lng - b.lng;
+});
+const pathCoords = sorted.map(l => [l.lat, l.lng]);
+// Close the loop
+pathCoords.push(pathCoords[0]);
+
+// Orange glow layer (wider, behind)
+L.polyline(pathCoords, {
+  color: '#FF6600',
+  weight: 8,
+  opacity: 0.35,
+  lineCap: 'round',
+  lineJoin: 'round',
+}).addTo(map);
+
+// Bright yellow line on top
+L.polyline(pathCoords, {
+  color: '#FFD700',
+  weight: 3,
+  opacity: 0.85,
+  lineCap: 'round',
+  lineJoin: 'round',
+}).addTo(map);
+
+// ── Markers (on top of lines) ──
+locations.forEach(loc => {
+  const icon = L.divIcon({
+    className: '',
+    html: `<div class="custom-marker" data-id="${loc.id}"><img src="${loc.logo}" alt="${loc.name}" onerror="this.style.display='none';this.parentElement.innerHTML+='<span style=\\'color:#FFD700;font-weight:700;font-size:11px;\\'>${loc.name.charAt(0)}</span>'"></div>`,
+    iconSize: [44, 44],
+    iconAnchor: [22, 22],
+  });
+
+  const marker = L.marker([loc.lat, loc.lng], { icon, zIndexOffset: 1000 }).addTo(map);
+  marker.bindPopup(`<b>${loc.name}</b><br>${loc.area}`);
+  marker.on('click', () => showDetail(loc.id));
+  markers[loc.id] = marker;
+});
+
+// ── Panel: List View ──
+function renderList() {
+  const listEl = document.getElementById('list-view');
+  listEl.innerHTML = locations.map(loc => `
+    <div class="location-item" onclick="showDetail('${loc.id}')">
+      <div class="marker-dot" style="background:${loc.color};"></div>
+      <div>
+        <div class="loc-name">${loc.name}</div>
+        <div class="loc-area">${loc.area}</div>
+      </div>
+    </div>
+  `).join('');
+}
+renderList();
+
+// ── Panel: Detail View ──
+function showDetail(id) {
+  const loc = locations.find(l => l.id === id);
+  if (!loc) return;
+
+  // Highlight marker
+  if (selectedMarker) {
+    selectedMarker.getElement()?.querySelector('.custom-marker')?.classList.remove('selected');
+  }
+  const markerEl = markers[id].getElement()?.querySelector('.custom-marker');
+  markerEl?.classList.add('selected');
+  selectedMarker = markers[id];
+
+  // Pan map
+  map.flyTo([loc.lat, loc.lng], 14, { duration: 0.8 });
+
+  // Populate detail
+  document.getElementById('detail-name').textContent = loc.name;
+  document.getElementById('detail-coords').textContent = `${loc.lat.toFixed(4)}, ${loc.lng.toFixed(4)} - ${loc.area}`;
+
+  const sectionsEl = document.getElementById('detail-sections');
+  sectionsEl.innerHTML = sectionDefs.map(sec => {
+    if (sec.key === 'personnel') {
+      const items = loc.personnel.map(p => `
+        <div class="personnel-item">
+          <div class="personnel-name">${p.name || '<span class="placeholder">Name TBD</span>'}</div>
+          <div class="personnel-role">${p.role}</div>
+        </div>
+      `).join('');
+      return `
+        <div class="section">
+          <div class="section-header" onclick="this.parentElement.classList.toggle('open')">
+            ${sec.label} <span class="arrow">&#9654;</span>
+          </div>
+          <div class="section-body">${items}</div>
+        </div>
+      `;
+    }
+    const content = loc[sec.key] || '<span class="placeholder">Content to be added.</span>';
+    return `
+      <div class="section">
+        <div class="section-header" onclick="this.parentElement.classList.toggle('open')">
+          ${sec.label} <span class="arrow">&#9654;</span>
+        </div>
+        <div class="section-body">${content}</div>
+      </div>
+    `;
+  }).join('');
+
+  document.getElementById('list-view').style.display = 'none';
+  document.getElementById('detail-view').classList.add('active');
+}
+
+function showList() {
+  document.getElementById('detail-view').classList.remove('active');
+  document.getElementById('list-view').style.display = 'block';
+  if (selectedMarker) {
+    selectedMarker.getElement()?.querySelector('.custom-marker')?.classList.remove('selected');
+    selectedMarker = null;
+  }
+  map.flyTo([37.55, -122.20], 11, { duration: 0.8 });
+}
+
+// ── Panel Toggle ──
+function togglePanel() {
+  const panel = document.getElementById('panel');
+  const toggle = document.getElementById('panel-toggle');
+  panel.classList.toggle('collapsed');
+  toggle.classList.toggle('shifted');
+}
+
+// ── Directions ──
+function toggleDirections() {
+  const bar = document.getElementById('directions-bar');
+  const btn = document.getElementById('btn-directions');
+  const isActive = bar.classList.toggle('active');
+  btn.classList.toggle('active', isActive);
+
+  if (isActive) {
+    populateDirectionSelects();
+  } else {
+    clearRoute();
+  }
+}
+
+function populateDirectionSelects() {
+  const fromEl = document.getElementById('dir-from');
+  const toEl = document.getElementById('dir-to');
+  const options = '<option value="">Select location...</option>' +
+    locations.map(l => `<option value="${l.id}">${l.name}</option>`).join('');
+  fromEl.innerHTML = options;
+  toEl.innerHTML = options;
+  fromEl.onchange = toEl.onchange = computeRoute;
+}
+
+function computeRoute() {
+  const fromId = document.getElementById('dir-from').value;
+  const toId = document.getElementById('dir-to').value;
+  if (!fromId || !toId || fromId === toId) {
+    clearRoute();
+    return;
+  }
+
+  const from = locations.find(l => l.id === fromId);
+  const to = locations.find(l => l.id === toId);
+
+  // Draw line
+  if (routeLine) map.removeLayer(routeLine);
+  routeLine = L.polyline(
+    [[from.lat, from.lng], [to.lat, to.lng]],
+    { color: '#4a9eff', weight: 2, dashArray: '8 6', opacity: 0.7 }
+  ).addTo(map);
+
+  // Fit bounds
+  map.fitBounds(routeLine.getBounds(), { padding: [80, 80] });
+
+  // Distance (haversine)
+  const dist = haversine(from.lat, from.lng, to.lat, to.lng);
+  document.getElementById('dir-result').innerHTML =
+    `<b>${from.name}</b> &rarr; <b>${to.name}</b><br>` +
+    `Straight-line distance: ${dist.toFixed(1)} km (${(dist * 0.621371).toFixed(1)} mi)`;
+}
+
+function clearRoute() {
+  if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
+  document.getElementById('dir-result').innerHTML = '';
+  document.getElementById('dir-from').value = '';
+  document.getElementById('dir-to').value = '';
+}
+
+function haversine(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180) * Math.cos(lat2*Math.PI/180) * Math.sin(dLon/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+function resetView() {
+  showList();
+  clearRoute();
+}
+</script>
+</body>
+</html>
